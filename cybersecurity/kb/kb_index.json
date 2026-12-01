@@ -1,0 +1,47 @@
+[
+  {
+    "technique_id": "T1486",
+    "name": "Data Encrypted for Impact",
+    "tactic": "Impact",
+    "file": "playbooks/T1486_data_encrypted_for_impact.md",
+    "triggers": [
+      "entropy_delta >= 2.0",
+      "ext_changed_rate >= 0.5",
+      "canary_hit == True"
+    ],
+    "default_severity": "HIGH"
+  },
+  {
+    "technique_id": "T1083",
+    "name": "File and Directory Discovery",
+    "tactic": "Discovery",
+    "file": "playbooks/T1083_file_directory_discovery.md",
+    "triggers": [
+      "distinct_subdirs >= 3",
+      "canary_hit == True"
+    ],
+    "default_severity": "MEDIUM"
+  },
+  {
+    "technique_id": "T1490",
+    "name": "Inhibit System Recovery",
+    "tactic": "Impact",
+    "file": "playbooks/T1490_inhibit_system_recovery.md",
+    "triggers": [
+      "backup_dir_modified == True",
+      "recovery_canary_hit == True"
+    ],
+    "default_severity": "HIGH"
+  },
+  {
+    "technique_id": "T1021",
+    "name": "Remote Services (SMB / Lateral Encryption)",
+    "tactic": "Lateral Movement",
+    "file": "playbooks/T1021_lateral_smb_encryption.md",
+    "triggers": [
+      "multi_worker_ppid == True",
+      "write_bytes_rate_spike == True"
+    ],
+    "default_severity": "CRITICAL"
+  }
+]
