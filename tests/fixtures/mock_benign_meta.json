@@ -1,0 +1,8 @@
+{
+  "run_id": "benign_zip_edit_mock_01",
+  "label": "benign",
+  "variant": "zip_edit_mock",
+  "attack_start_ts": null,
+  "is_held_out": false,
+  "notes": "MOCK FIXTURE - hand-made for Phase 1 dev; not real collector output. # UNVERIFIED schema"
+}
