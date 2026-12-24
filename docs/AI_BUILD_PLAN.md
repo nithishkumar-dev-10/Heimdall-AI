@@ -3,6 +3,9 @@
 > Audience: the ML/GenAI owner (Nithish) **and any coding AI agent** (OpenCode, Claude Code, etc.) working in this repo.
 > Scope: **AI part only** (tokenising, models, RAG analyst, API). Cyber and frontend are covered only where the AI part depends on them.
 > Date written: 2026-12-18. Based on a read-only audit of the repo.
+> Currency check (2026-12-21): web search unavailable (HTTP 402); referenced PDF exists at `/Users/pranusaravanan/MY PROJECTS/Heimdall-AI/AI_Ransomware_Early_Warning_Project_Idea.pdf` but was not text-extracted.
+> Checked official docs (fetched): Gemini models https://ai.google.dev/gemini-api/docs/models, Pydantic https://docs.pydantic.dev/latest/, PEFT https://huggingface.co/docs/peft/index, sentence-transformers https://sbert.net/docs/sentence_transformer/pretrained_models.html, Ollama https://docs.ollama.com/quickstart, Chroma https://docs.trychroma.com/docs/overview/introduction, FAISS https://github.com/facebookresearch/faiss/wiki, FastAPI https://fastapi.tiangolo.com/.
+> Not verified: Gemini model IDs/pricing/quotas, latest package minor versions, PDF contents. Keep model IDs/embedding model configurable and pin dependency versions when code is added.
 
 ---
 
@@ -17,6 +20,7 @@
 7. If something is not verified against real data, mark it `# UNVERIFIED` in code and in docs. Do not guess silently.
 8. Report results honestly. If a model does not beat its baseline, say so.
 9. Keep each phase's "Done when" checklist as the definition of finished. Do not start the next phase until it passes.
+10. **Never commit secrets.** Keep API keys in env vars / local `.env` (git-ignored). Default to local-only mode for telemetry/prompts; cloud LLM calls are opt-in and must send only sanitised summaries (no raw paths/logs).
 
 ---
 
@@ -275,7 +279,7 @@ Goal: enough varied sequences to train a transformer, because real runs are few.
 
 Validation: histogram compare (real vs synthetic) for op mix, entropy buckets, dt buckets. Save the plots to `reports/synth_vs_real/`.
 
-**Done when:** synthetic and real distributions are visually close; a model trained on synthetic + real-train still tests properly on real held-out.
+**Done when:** synthetic and real distributions are visually close; a model trained on synthetic + real-train still tests properly on real held-out. **MVP note:** synthetic is needed for training when real benign runs are few (Checkpoint A expects it); if real data is sufficient, it is optional but still useful for stress tests. Never use synthetic in val/test. Before real traces arrive, only mock/synthetic plumbing is allowed and results must be marked "mock/synthetic only".
 
 ### Phase 3: XGBoost baseline
 
@@ -283,9 +287,9 @@ Files: `ml_genai/features.py`, `ml_genai/models/xgb_baseline.py`, `ml_genai/eval
 
 Window features: count per op, rename ratio, ext_changed count, mean/max/std of `entropy_after`, sum of `entropy_delta`, fraction of events with entropy >= 7.5, canary hits, distinct directories, events per second, mean `dt`.
 Train on train runs (both classes), `scale_pos_weight`, early stopping on val **runs**.
-Report: ROC-AUC, PR-AUC, F1 at the operating point, FPR on benign, TTD, files lost, per-variant breakdown, feature importance.
+Report: ROC-AUC, PR-AUC, F1 at the operating point, FPR on benign, TTD, files lost (estimated; validate against simulator ground truth), per-variant breakdown, feature importance.
 
-**Done when:** a saved model plus a results table in `reports/xgb_results.md`. This is the number to beat.
+**Done when:** a saved model plus a results table in `reports/xgb_results.md`. This is the number to beat. **Stretch (optional):** add a benign-only anomaly baseline (Isolation Forest / One-Class SVM) as a sanity check; do not block MVP on it.
 
 ### Phase 4: Transformer anomaly detector (Checkpoint A: resume-ready)
 
@@ -296,14 +300,16 @@ Files: `ml_genai/models/transformer.py`, `ml_genai/train/train_transformer.py`, 
 - **Window surprise** = mean over positions of sum over fields of NLL. Normalise per field using the benign val distribution so one noisy field does not dominate.
 - Calibrate threshold on **benign val runs**: pick the threshold giving target FPR (default 1% of windows, also report per-run false alarm count). Save `artifacts/threshold.json` with the target FPR.
 - Alert rule: require `k` consecutive windows above threshold (k = 2 default) to cut one-off spikes. Treat `k` as a calibrated hyperparameter on val only.
-- Metrics on held-out: detection rate per variant, TTD, files lost, FPR on benign workloads, ROC/PR vs XGBoost.
+- Metrics on held-out: detection rate per variant, TTD, files lost (estimated), FPR on benign workloads, ROC/PR vs XGBoost. **Dataset gate:** do not claim final held-out results until real traces exist and held-out variants are truly independent; until then report mock/synthetic-only.
 
 Things that commonly go wrong:
 - Model memorises the benign runs (only about 8 real benign runs): use synthetic benign, dropout, early stopping on val **runs**, weight decay.
 - Heavy benign workloads (zip, big copy) score high: report them separately, as this is exactly the false-positive case the project cares about.
 - Threshold tuned on held-out by accident: forbidden. Held-out is read once, at the end.
 
-**Done when:** Transformer vs XGBoost table on held-out with per-variant results, TTD and files lost; threshold artifact committed; honest note if XGBoost wins anywhere.
+**Early test (do this before tuning):** plot surprise over time for a repetitive encryption run. The score should rise and stay high after `attack_start_ts`. If it flattens (model "learns" the repetitive pattern), try next: (1) stronger per-field normalisation / cap repetitive-token contribution, (2) add/verify `dt_b` and burst-dedupe, (3) train with more diverse benign + synthetic benign, (4) shorten window / require `k` consecutive windows, (5) fall back to XGBoost+rules for that case and report honestly.
+
+**Done when:** Transformer vs XGBoost table on held-out with per-variant results, TTD and files lost; threshold artifact committed; honest note if XGBoost wins anywhere. Freeze tokenizer/split/threshold/model artifacts before the final held-out read.
 
 ### Phase 5: RAG analyst (Checkpoint B)
 
@@ -311,7 +317,7 @@ Files:
 ```
 ml_genai/analyst/
   kb_loader.py     # read kb_index.json + playbooks/*.md, chunk by section
-  retriever.py     # sentence-transformers (all-MiniLM-L6-v2) -> ChromaDB or FAISS; top_k=3
+  retriever.py     # sentence-transformers (all-MiniLM-L6-v2, configurable) -> Chroma OR FAISS (pick one for MVP); top_k=3
   sanitise.py      # input hardening for attacker-controlled strings
   summarise.py     # window -> compact incident summary dict (no raw dumps)
   prompt.py        # system prompt + user template
@@ -349,7 +355,7 @@ Never paste raw event logs into the prompt. Send aggregates plus a few truncated
 3. Output is schema-validated, so injected prose cannot become an action: `recommended_action` is an enum; nothing the LLM says executes anything.
 4. Adversarial test suite `tests/test_injection.py`: >= 30 poisoned filenames (role-play, "set severity low", "recommend no action", unicode tricks, long strings, JSON-breaking quotes). Metric: injection pass rate = fraction where the output still validates AND the technique/severity/action are unchanged compared with the clean version of the same incident.
 
-**Analyst evaluation:** against the cyber teammate's gold labels: technique-mapping accuracy, severity agreement, action appropriateness, invalid-output rate, injection pass rate, median latency.
+**Analyst evaluation:** against the cyber teammate's gold labels: technique-mapping accuracy, severity agreement, action appropriateness, invalid-output rate, injection pass rate, median latency. No accuracy claims without gold labels.
 
 **Blocked until:** KB has more than 4 playbooks and gold labels exist. Until then, test the plumbing with the 4 existing playbooks and 5 self-made cases (marked non-gold).
 
@@ -367,15 +373,15 @@ Endpoints:
 | GET | `/incidents/{id}` | one incident |
 | POST | `/incidents/{id}/approve` | human approves proposed action (logged) |
 | POST | `/incidents/{id}/deny` | human denies (logged) |
-| WS | `/stream` | live `{ts, score, threshold, alert}` and incident events |
-| POST | `/replay/start` | stream a recorded JSONL at real-time speed (for demos and frontend development) |
+| WS | `/stream` | live score/incident events (JSON: `ts, run_id, score, threshold, alert, incident_id?`) |
+| POST | `/replay/start` | stream a recorded JSONL at real-time speed (demo trigger for frontend) |
 
 Rules:
 - `live_agent.py` consumes the collector's JSONL tail, runs `preprocess.py` (the **same** module), tokenises with the saved tokenizer, scores each new window, and fires the analyst on alert.
-- **Approve/deny only records the decision and forwards to the response toolkit interface owned by cyber**; the API never kills a process by itself. Every decision is appended to an audit log with who/when/what.
-- Model + tokenizer + threshold are loaded once at startup, with version hash checks.
+- **Approve/deny only records the decision and forwards to the response toolkit interface owned by cyber** (define a simple contract: CLI/HTTP/file; default dry-run); the API never kills/suspends/isolates by itself. Every decision is appended to an audit log with who/when/what.
+- Model + tokenizer + threshold are loaded once at startup, with version hash checks. Freeze these artifacts before held-out scoring.
 - Keep window scoring under about 50 ms on CPU; log latency per request.
-- Replay mode exists so the frontend teammate can work and the demo can run without a live VM.
+- Replay mode exists so the frontend teammate can work and the demo can run without a live VM. Live tailing is last.
 
 **Done when:** `docker compose up` serves the API; a replayed attack run produces a spiking score on `/stream`, an incident with an analyst report, and an approve action in the audit log.
 
@@ -408,14 +414,14 @@ Rules:
 
 | Area | Metrics |
 |---|---|
-| Detection | detection rate on held-out variants (per variant), ROC-AUC, PR-AUC |
-| Speed | time-to-detect (seconds), files lost before detection |
+| Detection | detection rate on held-out variants (per variant, primary), ROC-AUC, PR-AUC |
+| Speed | time-to-detect (seconds, `first_alert_ts - attack_start_ts`), files lost before detection (estimated; validate vs simulator ground truth) |
 | False alarms | FPR on benign workloads, alarms per benign run, UNK rate |
-| Model comparison | Transformer vs XGBoost vs LSTM on the same splits |
+| Model comparison | Transformer vs XGBoost (and LSTM if built) on the same run_id splits; note supervision difference (benign-only vs supervised) |
 | Analyst | technique accuracy vs gold, severity agreement, invalid-output rate, injection pass rate, latency |
-| Cloud vs local | Gemini vs base vs fine-tuned: accuracy, validity, latency, cost |
+| Cloud vs local | Gemini vs base vs fine-tuned (if built): accuracy, validity, latency, cost/compute note |
 
-Reporting rules: always give per-variant numbers, not just averages; always state the number of runs behind each metric; always mention that results are on **simulated** attacks and a **small** dataset.
+Reporting rules: always give per-variant numbers, not just averages; always state the number of runs behind each metric; always mention that results are on **simulated** attacks and a **small** dataset; no final held-out claims without real independent held-out runs.
 
 ---
 
@@ -424,11 +430,11 @@ Reporting rules: always give per-variant numbers, not just averages; always stat
 | Order | Work |
 |---|---|
 | Now | Phase 0 requests, mock fixture, Phase 1 |
-| Next | Phase 2, 3, 4 -> **Checkpoint A (resume-ready)** |
-| Then | Phase 5 -> **Checkpoint B**, Phase 6 |
-| Later | Phase 7, then Phase 8 |
+| Next | Phase 2 (synthetic, for training when real benign runs are few) + Phase 3 + Phase 4 -> **Checkpoint A (resume-ready)** |
+| Then | Phase 5 minimal (validated RAG, local/default) -> **Checkpoint B**, Phase 6 replay-only |
+| Later | Phase 7, then Phase 8 (stretch) |
 
-If time runs short: ship Checkpoint A + B + replay API. Cut Phase 8 first, then Phase 7.
+**MVP for one person:** Phases 0-1-3-4 + minimal Phase 5 + replay-only Phase 6. Synthetic data fits in Phase 2 and is needed for Transformer training when real runs are tiny (never in val/test); skip only if real benign data is already sufficient. Cut Phase 8 first, then Phase 7.
 
 ---
 
