@@ -1,0 +1,8 @@
+{
+  "run_id": "attack_fast_mock_01",
+  "label": "attack",
+  "variant": "fast_full_mock",
+  "attack_start_ts": 1700001005.370722,
+  "is_held_out": false,
+  "notes": "MOCK FIXTURE - hand-made for Phase 1 dev; not real collector output. # UNVERIFIED schema"
+}
