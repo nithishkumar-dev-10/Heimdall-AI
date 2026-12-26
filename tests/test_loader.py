@@ -3,7 +3,16 @@ import json
 
 import pytest
 
-from ml_genai.loader import LoaderError, load_all, load_run
+from ml_genai.loader import (
+    EVENT_COLUMNS,
+    LoaderError,
+    events_to_dataframe,
+    load_all,
+    load_all_dataframes,
+    load_run,
+    load_run_by_id,
+    load_run_dataframe,
+)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -101,3 +110,28 @@ def test_run_id_mismatch_between_meta_and_events_raises(tmp_path: Path):
     with pytest.raises(LoaderError) as ei:
         load_run(events, meta)
     assert "run_id mismatch" in str(ei.value)
+
+
+def test_dataframe_loader_contract_is_consistent():
+    df, meta = load_run_by_id("attack_fast_mock_01", FIXTURES)
+    assert meta.run_id == "attack_fast_mock_01"
+    assert list(df.columns) == list(EVENT_COLUMNS)
+    assert len(df) == 172
+    assert df.iloc[0]["run_id"] == "attack_fast_mock_01"
+
+    df2, meta2 = load_run_dataframe(
+        FIXTURES / "mock_benign_events.jsonl", FIXTURES / "mock_benign_meta.json"
+    )
+    assert meta2 is not None
+    assert meta2.run_id == "benign_zip_edit_mock_01"
+    assert len(df2) == 106
+
+    all_frames = load_all_dataframes(FIXTURES)
+    assert set(all_frames) == {"benign_zip_edit_mock_01", "attack_fast_mock_01"}
+    assert all(list(frame.columns) == list(EVENT_COLUMNS) for frame in all_frames.values())
+
+    events, meta3 = load_run(
+        FIXTURES / "mock_attack_events.jsonl", FIXTURES / "mock_attack_meta.json"
+    )
+    assert meta3 is not None
+    assert events_to_dataframe(events).equals(all_frames["attack_fast_mock_01"])

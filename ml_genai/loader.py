@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
+import pandas as pd
 from pydantic import ValidationError
 
 from ml_genai.schema import Event, RunMeta
+
+EVENT_COLUMNS: Tuple[str, ...] = tuple(Event.model_fields.keys())
 
 
 class LoaderError(ValueError):
@@ -107,3 +110,41 @@ def load_all(data_dir: str | Path) -> Dict[str, Tuple[List[Event], RunMeta]]:
             raise LoaderError(f"Duplicate run_id {run_id!r} while loading {d}")
         runs[run_id] = (events, meta)
     return runs
+
+
+def events_to_dataframe(events: Sequence[Event]) -> pd.DataFrame:
+    """Convert validated Event models to the analysis-facing DataFrame contract.
+
+    Phase 1 keeps the validated list API (used by loader/labeling tests and
+    Pydantic-based callers) and exposes this single conversion point so every
+    downstream module sees the same stable column order.
+    """
+    rows = [ev.model_dump() for ev in events]
+    return pd.DataFrame(rows, columns=list(EVENT_COLUMNS))
+
+
+def load_run_dataframe(
+    events_path: str | Path, meta_path: Optional[str | Path] = None
+) -> Tuple[pd.DataFrame, Optional[RunMeta]]:
+    """Validate a run from files and return (events DataFrame, meta)."""
+    events, meta = load_run(events_path, meta_path)
+    return events_to_dataframe(events), meta
+
+
+def load_run_by_id(run_id: str, data_dir: str | Path) -> Tuple[pd.DataFrame, RunMeta]:
+    """Return one validated run's (events DataFrame, meta), keyed by meta.run_id."""
+    runs = load_all(data_dir)
+    if run_id not in runs:
+        raise LoaderError(f"Run {run_id!r} not found in {Path(data_dir)}")
+    events, meta = runs[run_id]
+    assert meta is not None
+    return events_to_dataframe(events), meta
+
+
+def load_all_dataframes(data_dir: str | Path) -> Dict[str, pd.DataFrame]:
+    """Return {meta.run_id: events DataFrame} for every run in data_dir."""
+    runs = load_all(data_dir)
+    return {
+        run_id: events_to_dataframe(events)
+        for run_id, (events, _meta) in runs.items()
+    }
