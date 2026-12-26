@@ -1,0 +1,87 @@
+# Phase 1 Step 2 tokenizer configuration (frozen bucket edges).
+# Edges are fit decisions: do not tune on held-out data.
+version: 1
+seed: 42
+special_tokens:
+  PAD: 0
+  UNK: 1
+  BOS: 2
+window:
+  W: 32
+  stride: 8
+min_freq: 1
+burst_dedupe_ms: 50
+
+fields:
+  - name: op
+    buckets:
+      - CREATE
+      - MODIFY
+      - RENAME
+      - DELETE
+
+  - name: ext_class
+    buckets:
+      - same
+      - to_suspicious
+      - other_change
+      - none
+    suspicious_extensions:
+      - ".locked"
+      - ".enc"
+      - ".cry"
+
+  - name: size_b
+    buckets:
+      - "0"
+      - "<1KB"
+      - "<10KB"
+      - "<100KB"
+      - "<1MB"
+      - ">=1MB"
+    edges:
+      - 1024
+      - 10240
+      - 102400
+      - 1048576
+
+  - name: ent_after_b
+    buckets:
+      - na
+      - "<4"
+      - "4-6"
+      - "6-7.5"
+      - ">=7.5"
+    edges:
+      - 4.0
+      - 6.0
+      - 7.5
+
+  - name: ent_delta_b
+    buckets:
+      - na
+      - "<=-0.5"
+      - "-0.5..0.5"
+      - "0.5..2"
+      - ">=2"
+    edges:
+      - -0.5
+      - 0.5
+      - 2.0
+
+  - name: canary
+    buckets:
+      - "0"
+      - "1"
+
+  - name: dt_b
+    buckets:
+      - first
+      - "<10ms"
+      - "<100ms"
+      - "<1s"
+      - ">=1s"
+    edges:
+      - 0.01
+      - 0.1
+      - 1.0
