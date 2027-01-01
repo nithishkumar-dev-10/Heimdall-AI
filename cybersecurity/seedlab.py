@@ -1,20 +1,19 @@
+import argparse
 import hashlib
 import json
 import math
-import os
 import platform
 import random
 import struct
 import zlib
 from pathlib import Path
 
-# Deterministic seed so every VM reset produces identical file hashes, sizes, and baseline entropies
-RNG_SEED = 42
+DEFAULT_RNG_SEED = 42
 
-DEFAULT_ROOT = (
-    Path(r"C:\LabSandbox\UserData")
+DEFAULT_SANDBOX = (
+    Path(r"C:\LabSandbox")
     if platform.system() == "Windows"
-    else Path("/opt/lab_sandbox/UserData")
+    else Path("/opt/lab_sandbox")
 )
 
 SUBDIRS = [
@@ -135,13 +134,18 @@ def make_pseudo_office_doc(rng: random.Random, target_bytes: int, doc_type: str)
     return xml.encode("utf-8")
 
 
-def seed_sandbox(root: Path = DEFAULT_ROOT, files_per_dir: int = 80) -> None:
-    rng = random.Random(RNG_SEED)
+def seed_sandbox(
+    root: Path = DEFAULT_SANDBOX / "UserData",
+    files_per_dir: int = 80,
+    seed: int = DEFAULT_RNG_SEED,
+) -> None:
+    rng = random.Random(seed)
     root.mkdir(parents=True, exist_ok=True)
 
     manifest = {
         "sandbox_root": str(root.resolve()),
-        "rng_seed": RNG_SEED,
+        "rng_seed": seed,
+        "files_per_dir": files_per_dir,
         "canary_paths": [],
         "baseline_index": {},
     }
@@ -196,11 +200,28 @@ def seed_sandbox(root: Path = DEFAULT_ROOT, files_per_dir: int = 80) -> None:
     manifest_path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
     entropies = [v["entropy"] for v in manifest["baseline_index"].values()]
-    print(f"[+] Seeded {len(manifest['baseline_index'])} files in {root}")
+    print(f"[+] Seeded {len(manifest['baseline_index'])} files in {root} (seed={seed})")
     print(f"[+] Canaries deployed: {len(manifest['canary_paths'])}")
-    print(f"[+] Baseline entropy range: min={min(entropies):.2f}, avg={sum(entropies)/len(entropies):.2f}, max={max(entropies):.2f}")
+    print(
+        f"[+] Baseline entropy range: min={min(entropies):.2f}, "
+        f"avg={sum(entropies)/len(entropies):.2f}, max={max(entropies):.2f}"
+    )
     print(f"[+] Baseline manifest saved to: {manifest_path}")
 
 
+def main():
+    parser = argparse.ArgumentParser(description="Parameterized LabSandbox Seeder")
+    parser.add_argument("--seed", type=int, default=DEFAULT_RNG_SEED, help="RNG seed for sandbox generation")
+    parser.add_argument("--files-per-dir", type=int, default=80, help="Files generated per subdirectory")
+    parser.add_argument("--sandbox", type=Path, default=DEFAULT_SANDBOX, help="Sandbox root directory")
+    args = parser.parse_args()
+
+    seed_sandbox(
+        root=args.sandbox / "UserData",
+        files_per_dir=args.files_per_dir,
+        seed=args.seed,
+    )
+
+
 if __name__ == "__main__":
-    seed_sandbox()
+    main()
