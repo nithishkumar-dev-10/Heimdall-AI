@@ -4,7 +4,7 @@
 
 An endpoint early-warning system that detects ransomware behaviour within seconds, explains the incident with a grounded AI analyst, and lets a human approve containment.
 
-**Team:** Nithish (ML & GenAI) | Cybersecurity teammate (lab, telemetry, simulator) | Frontend teammate (dashboard)
+**Team:** Nithish (ML & GenAI) | Nithilan (lab, telemetry, simulator) | Frontend teammate (dashboard)
 
 ## 1. Problem Statement
 
